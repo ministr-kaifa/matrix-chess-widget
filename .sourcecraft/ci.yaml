@@ -1,0 +1,50 @@
+on:
+  push:
+    workflows: publish-site
+    filter:
+      branches: main
+
+workflows:
+  publish-site:
+    tasks:
+      - name: publish-site
+        cubes:
+          - name: build
+            image: node:22-slim
+            script:
+              - npm ci
+              - npm run build
+          - name: publish
+            script:
+              - |
+                set -eu
+                head=$(git rev-parse HEAD)
+                latest=$(git ls-remote origin refs/heads/main | cut -f1)
+                if [ "$head" != "$latest" ]; then
+                  echo "A newer main commit is available."
+                  exit 0
+                fi
+
+                release=$(git ls-remote origin refs/heads/release | cut -f1)
+                if [ -n "$release" ]; then
+                  git fetch --no-tags origin refs/heads/release
+                  release=$(git rev-parse FETCH_HEAD)
+                fi
+
+                index_dir=$(mktemp -d)
+                trap 'rm -f "$index_dir/index"; rmdir "$index_dir"' EXIT
+                export GIT_INDEX_FILE="$index_dir/index"
+                git read-tree --empty
+                git add -f -- dist
+                tree=$(git write-tree)
+
+                set --
+                if [ -n "$release" ]; then
+                  if [ "$tree" = "$(git rev-parse "$release^{tree}")" ]; then
+                    echo "The published files are already up to date."
+                    exit 0
+                  fi
+                  set -- -p "$release"
+                fi
+                commit=$(git -c user.name="SourceCraft CI" -c user.email="ci@sourcecraft.dev" commit-tree "$tree" "$@" -m "Publish $head")
+                git push origin "$commit:refs/heads/release"
