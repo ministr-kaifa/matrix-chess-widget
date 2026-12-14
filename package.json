@@ -4,6 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "build:matrix": "npm ci --prefix matrix --no-audit --no-fund --ignore-scripts && node matrix/build.mjs public/matrix",
+    "predev": "npm run build:matrix",
+    "prebuild": "npm run build:matrix",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",

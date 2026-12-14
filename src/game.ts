@@ -2,7 +2,7 @@ import { Chess } from 'chess.js';
 
 export const gameEventType = 'ru.bzgn.chess.v2';
 export const boardColors = { light: '#9b9b9b', dark: '#565656' };
-const invitationLifetime = 24 * 60 * 60 * 1000;
+export const invitationLifetime = 24 * 60 * 60 * 1000;
 
 export type Move = { from: string; to: string; promotion: string };
 export type GameAction = { gameId: string } & (
@@ -34,6 +34,19 @@ export function play(board: Chess, move: Move) {
 export function gamesFromEvents(events: GameEvent[]) {
   const games = new Map<string, Game>();
   for (const { sender, timestamp, content } of events) {
+    // An existing device may re-announce its own open invitations to a new device
+    // which never received the original Megolm key. Never invent players or moves.
+    if (content.action === 'open_invitations' && Array.isArray(content.invitations)) {
+      for (const invite of content.invitations.slice(0, 16)) {
+        if (!invite || typeof invite !== 'object') continue;
+        const { id, color, createdAt } = invite;
+        if (typeof id !== 'string' || !/^[a-zA-Z0-9._:-]{1,140}$/.test(id) || games.has(id)
+          || (color !== 'w' && color !== 'b') || !Number.isFinite(createdAt)
+          || createdAt > timestamp || timestamp - createdAt >= invitationLifetime) continue;
+        games.set(id, { id, host: sender, color, createdAt, board: new Chess() });
+      }
+      continue;
+    }
     const { gameId, action, color, move, ply } = content;
     if (typeof gameId !== 'string') continue;
     const game = games.get(gameId);

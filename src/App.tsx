@@ -50,7 +50,6 @@ export default function App() {
   const sound = useChessSound();
   const connected = Boolean(roomId);
   const { userId } = matrix;
-  const [token, setToken] = useState('');
   const [local, setLocal] = useState(new Chess());
   const [gameId, setGameId] = useState<string>();
   const [selected, setSelected] = useState<string>();
@@ -70,7 +69,7 @@ export default function App() {
   const game = games.find(item => item.id === gameId);
   const board = useMemo(() => connected ? game?.board ?? new Chess() : local, [connected, game?.board, local]);
   const color = game?.host === userId ? game?.color : game?.color === 'w' ? 'b' : 'w';
-  const canPlay = !board.isGameOver() && (!connected || Boolean(game?.guest && !game.resigned && board.turn() === color && (userId === game.host || userId === game.guest)));
+  const canPlay = !board.isGameOver() && (!connected || Boolean(matrix.status === 'ready' && game?.guest && !game.resigned && board.turn() === color && (userId === game.host || userId === game.guest)));
   const squareStyles: Record<string, CSSProperties> = {};
   if (selected && canPlay) {
     squareStyles[selected] = { backgroundImage: 'linear-gradient(#e9e9e959, #e9e9e959)' };
@@ -179,11 +178,39 @@ export default function App() {
     }
   }
 
+  async function sessionAction(action: 'verify' | 'disconnect') {
+    setProblem('');
+    setBusy(true);
+    try {
+      await matrix[action]();
+      if (action === 'disconnect') {
+        setGameId(undefined);
+        setSelected(undefined);
+        setSentBoards([]);
+      }
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'Не удалось изменить сеанс Matrix.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <main className="shell">
       <header className="header">
         <div className="title"><span aria-hidden="true">♞</span><h1>Шахматы</h1></div>
-        <button type="button" className="sound-toggle" aria-pressed={sound.enabled} onClick={sound.toggle}>Звук</button>
+        <div className="header-actions">
+          {userId && <button type="button" className="verify-session" disabled={busy}
+            title="Подтвердить сеанс по эмодзи" aria-label="Подтвердить сеанс по эмодзи"
+            onClick={() => void sessionAction('verify')}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 2.5 20 6v5c0 5-3 8-8 10.5C7 19 4 16 4 11V6Z" />
+              <path d="m8.5 11.5 2.5 2.6 4.7-5" />
+            </svg>
+          </button>}
+          <button type="button" className="sound-toggle" aria-pressed={sound.enabled} onClick={sound.toggle}>Звук</button>
+        </div>
       </header>
       <div className="layout">
         <section className="board-panel" aria-label="Шахматная доска">
@@ -215,25 +242,10 @@ export default function App() {
           {connected ? (
             <section className="panel">
               <h2>Приглашения</h2>
-              {!userId ? (
-                <form className="token-form" onSubmit={async event => {
-                  event.preventDefault();
-                  setProblem('');
-                  setBusy(true);
-                  try {
-                    await matrix.connect(token);
-                    setToken('');
-                  } catch (error) {
-                    setProblem(error instanceof Error ? error.message : 'Не удалось подключиться к Synapse.');
-                  } finally {
-                    setBusy(false);
-                  }
-                }}>
-                  <label htmlFor="matrix-token">Токен Matrix</label>
-                  <input id="matrix-token" type="password" autoComplete="off" value={token} onChange={event => setToken(event.target.value)} />
-                  <button className="primary" disabled={busy || !token.trim()}>Подключиться</button>
-                </form>
-              ) : matrix.status === 'ready' ? <>
+              {matrix.status === 'disconnected' ? <>
+                {matrix.connectionError && <p className="notice" role="alert">{matrix.connectionError}</p>}
+                <button className="primary" disabled={busy} onClick={() => { setProblem(''); matrix.connect(); }}>Войти в Matrix</button>
+              </> : matrix.status === 'ready' && userId ? <>
                 <button className="primary" disabled={busy} onClick={() => void create()}>Создать партию</button>
                 <div className="games">
                   {invitations.map(item => (
@@ -274,8 +286,8 @@ export default function App() {
                       setBusy(false);
                     }
                   }}>Отправить запись</button>}
-              </> : <p className="notice" role="status">{matrix.status === 'connecting' ? 'Подключение к Matrix…' : 'Нет доступа к событиям комнаты. Проверьте токен и членство в комнате.'}</p>}
-              {userId && <button disabled={busy} onClick={() => { matrix.disconnect(); setGameId(undefined); setProblem(''); }}>Отключиться</button>}
+              </> : <p className="notice" role="status">Подключение к Matrix…</p>}
+              {userId && <button disabled={busy} onClick={() => void sessionAction('disconnect')}>Выйти из виджетов</button>}
               {problem && <p className="notice" role="alert">{problem}</p>}
             </section>
           ) : <section className="panel"><h2>Локальная партия</h2><button className="primary" onClick={() => { setSelected(undefined); setLocal(new Chess()); }}>Новая партия</button></section>}
